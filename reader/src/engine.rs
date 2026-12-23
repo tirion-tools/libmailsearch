@@ -933,18 +933,30 @@ fn prefetch_files(files: &[(PathBuf, u64)]) {
         .filter_map(|(p, n)| Some((std::fs::File::open(p).ok()?, *n)))
         .collect();
     for (f, n) in &open {
-        let mut o = 0;
-        while o < *n {
-            // SAFETY: a plain syscall on an open descriptor.
-            unsafe {
-                libc::posix_fadvise(
-                    f.as_raw_fd(),
-                    o as libc::off_t,
-                    PREFETCH_CHUNK as libc::off_t,
-                    libc::POSIX_FADV_WILLNEED,
-                )
+        #[cfg(target_os = "macos")]
+        {
+            let rad = libc::radvisory {
+                ra_offset: 0,
+                ra_count: (*n).min(i32::MAX as u64) as libc::c_int,
             };
-            o += PREFETCH_CHUNK;
+            // SAFETY: a plain advisory fcntl on an open descriptor.
+            unsafe { libc::fcntl(f.as_raw_fd(), libc::F_RDADVISE, &rad) };
+        }
+        #[cfg(not(target_os = "macos"))]
+        {
+            let mut o = 0;
+            while o < *n {
+                // SAFETY: a plain syscall on an open descriptor.
+                unsafe {
+                    libc::posix_fadvise(
+                        f.as_raw_fd(),
+                        o as libc::off_t,
+                        PREFETCH_CHUNK as libc::off_t,
+                        libc::POSIX_FADV_WILLNEED,
+                    )
+                };
+                o += PREFETCH_CHUNK;
+            }
         }
     }
     let mut buf = vec![0u8; 256 << 10];
@@ -981,7 +993,7 @@ fn read_missing(f: &std::fs::File, n: u64, buf: &mut [u8]) {
         if m == libc::MAP_FAILED {
             false
         } else {
-            let ok = libc::mincore(m, len, v.as_mut_ptr()) == 0;
+            let ok = libc::mincore(m, len, v.as_mut_ptr().cast()) == 0;
             libc::munmap(m, len);
             ok
         }
