@@ -4,6 +4,10 @@ updates:
     directory: /
     schedule: { interval: weekly }
     groups: { cargo: { patterns: ['*'] } }
+    ignore:
+      # tantivy = "=0.27.0" still requires frostem 1.x; keep a single frostem major version
+      - dependency-name: frostem
+        update-types: [version-update:semver-major]
   - package-ecosystem: github-actions
     directory: /
     schedule: { interval: weekly }
